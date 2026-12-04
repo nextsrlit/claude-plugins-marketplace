@@ -33,6 +33,13 @@ const NA = 'N/A';
  */
 const OPTIONAL_FIELDS = new Set(['due']);
 
+/**
+ * Flag field, orthogonal to `status`: a ticket paused because information is missing,
+ * at any stage. Absent = not paused; present = `waiting: true`. Never listed in `fields`,
+ * never required, and written only when set.
+ */
+const WAITING = 'waiting';
+
 /** Frontmatter keys holding an ISO date or N/A. */
 const DATE_FIELDS = new Set(['created', 'due', 'closed']);
 
@@ -122,9 +129,10 @@ function parseFrontmatter(text) {
 const LIST_FIELDS = new Set(['tags', 'related']);
 
 function serializeFrontmatter(fm, fieldOrder) {
+  fieldOrder = fieldOrder.flatMap(k => (k === 'status' ? [k, WAITING] : [k]));
   const keys = [];
   for (const k of fieldOrder) if (k in fm) keys.push(k);
-  for (const k of (fm.__order || Object.keys(fm))) if (!keys.includes(k)) keys.push(k);
+  for (const k of (fm.__order || Object.keys(fm))) if (k in fm && !keys.includes(k)) keys.push(k);
   const lines = keys.map(k => {
     const v = fm[k];
     if (Array.isArray(v) || LIST_FIELDS.has(k)) return `${k}: [${(Array.isArray(v) ? v : []).join(', ')}]`;
@@ -215,6 +223,11 @@ function isInternal(cfg, who) {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isDate(v) { return ISO_DATE.test(String(v || '')); }
+
+/** Paused flag. Closed tickets are never waiting. */
+function isWaiting(t) {
+  return !t.done && String(t.fm[WAITING]).toLowerCase() === 'true';
+}
 
 /** A field is tracked only if the project's `fields` list carries it. */
 function tracks(cfg, field) { return cfg.fields.includes(field); }
@@ -328,6 +341,8 @@ cmds.list = (cfg, all, { flags }) => {
   ts = tagFilter(ts, flags);
   if (flags.priority) ts = ts.filter(t => t.fm.priority === flags.priority);
   if (flags.status) ts = ts.filter(t => t.fm.status === flags.status);
+  if (flags.waiting) ts = ts.filter(t => isWaiting(t));
+  if (flags['no-waiting']) ts = ts.filter(t => !isWaiting(t));
   if (flags.since) ts = ts.filter(t => closedSince(t, flags.since));
   if (flags.overdue) ts = ts.filter(t => isOverdue(t));
   if (flags['due-before']) ts = ts.filter(t => isDate(t.fm.due) && t.fm.due < flags['due-before']);
@@ -346,13 +361,14 @@ cmds.list = (cfg, all, { flags }) => {
 
   if (flags.json) {
     console.log(JSON.stringify(ts.map(t => Object.assign({}, t.fm, {
+      waiting: isWaiting(t),
       file: path.relative(cfg.root, t.file), done: t.done, body: flags.body ? t.body : undefined,
     })), null, 2));
     return;
   }
   const showDue = tracks(cfg, 'due') && ts.some(t => isDate(t.fm.due));
   for (const t of ts) {
-    const st = t.fm.status !== cfg.OPEN && t.fm.status !== cfg.CLOSED ? ` [${t.fm.status}]` : '';
+    const st = (t.fm.status !== cfg.OPEN && t.fm.status !== cfg.CLOSED ? ` [${t.fm.status}]` : '') + (isWaiting(t) ? ' [waiting]' : '');
     const due = showDue
       ? `${String(isDate(t.fm.due) ? t.fm.due : '').padEnd(10)}${isOverdue(t) ? '!' : ' '} `
       : '';
@@ -475,6 +491,19 @@ cmds.due = (cfg, all, { pos }) => {
   console.log(`${t.id} due ${d}${isOverdue(t) ? ' (overdue)' : ''}`);
 };
 
+/** `tk wait <id>... [--off]` — pause / resume. Independent of status. */
+cmds.wait = (cfg, all, { pos, flags }) => {
+  if (!pos.length) die('usage: tk wait <id>... [--off]');
+  for (const id of pos) {
+    const t = byId(all, id);
+    if (!t) die('not found: ' + id);
+    if (t.done) die(`ticket ${t.id} is closed, cannot be waiting`);
+    if (flags.off) delete t.fm[WAITING]; else t.fm[WAITING] = 'true';
+    writeTicket(t, cfg);
+    console.log(`${t.id} ${flags.off ? 'resumed' : 'waiting'}`);
+  }
+};
+
 cmds.close = (cfg, all, { pos, flags }) => {
   if (!pos.length) die('usage: tk close <id>... [--date YYYY-MM-DD]');
   for (const id of pos) {
@@ -482,6 +511,7 @@ cmds.close = (cfg, all, { pos, flags }) => {
     if (!t) die('not found: ' + id);
     t.fm.status = cfg.CLOSED;
     t.fm.closed = flags.date || today();
+    delete t.fm[WAITING];
     writeTicket(t, cfg);
     if (!t.done) {
       fs.mkdirSync(cfg.doneDir, { recursive: true });
@@ -520,6 +550,12 @@ cmds.set = (cfg, all, { pos, flags }) => {
     const k = kv.slice(0, i), v = kv.slice(i + 1);
     if (k === 'tags') t.fm.tags = parseTags(v);
     else if (k === 'related') t.fm.related = parseIds(v);
+    else if (k === WAITING) {
+      const on = /^(true|yes|1)$/i.test(v), off = /^(|-|false|no|0|N\/A)$/i.test(v);
+      if (!on && !off) die(`bad waiting value "${v}" — use true or - to clear`);
+      if (on && t.done) die(`ticket ${t.id} is closed, cannot be waiting`);
+      if (on) t.fm[WAITING] = 'true'; else delete t.fm[WAITING];
+    }
     else if (k === 'requester' || k === 'assignee') t.fm[k] = canonPerson(cfg, v);
     else if (DATE_FIELDS.has(k)) {
       const d = v === '' || v === '-' ? NA : v;
@@ -560,7 +596,7 @@ cmds.validate = (cfg, all, { flags }) => {
       } else err(`missing field: ${f}`);
     }
     for (const k of Object.keys(t.fm)) {
-      if (cfg.fields.includes(k)) continue;
+      if (cfg.fields.includes(k) || k === WAITING) continue;
       // An optional field the project no longer tracks is dead weight, not corruption.
       if (OPTIONAL_FIELDS.has(k)) warn(`field not tracked by this project: ${k}`);
       else err(`unknown field: ${k}`);
@@ -600,6 +636,11 @@ cmds.validate = (cfg, all, { flags }) => {
     if (isDate(t.fm.due) && isDate(t.fm.created) && t.fm.due < t.fm.created)
       err('due before created');
 
+    if (WAITING in t.fm) {
+      if (String(t.fm[WAITING]).toLowerCase() !== 'true') err(`bad waiting value: ${t.fm[WAITING]} (use true, or remove the field)`);
+      else if (t.done) err('closed ticket marked waiting');
+    }
+
     if (isOverdue(t)) warn(`overdue: due ${t.fm.due}`);
     if (t.fm.status === cfg.CLOSED && t.fm.closed === NA) warn('closed without a closing date');
     if (t.fm.created === NA) warn('no created date');
@@ -636,6 +677,7 @@ cmds.stats = (cfg, all, { flags }) => {
     open: open.length,
     by_priority: {},
     by_status: {},
+    waiting: open.filter(t => isWaiting(t)).length,
     by_tag: {},
     overdue: open.filter(t => isOverdue(t)).length,
     due_next_7d: open.filter(t => isDueSoon(t, 7)).length,
@@ -664,6 +706,7 @@ cmds['report-data'] = (cfg, all, { flags }) => {
     tags: t.fm.tags,
     priority: t.fm.priority,
     status: t.fm.status,
+    waiting: isWaiting(t),
     requester: isInternal(cfg, t.fm.requester) ? cfg.people.internalLabel : t.fm.requester,
     created: t.fm.created,
     due: isDate(t.fm.due) ? t.fm.due : NA,
@@ -686,6 +729,7 @@ cmds['report-data'] = (cfg, all, { flags }) => {
       overdue: open.filter(t => isOverdue(t)).length,
       due_next_7d: open.filter(t => isDueSoon(t, 7)).length,
       by_status: open.reduce((a, t) => (a[t.fm.status] = (a[t.fm.status] || 0) + 1, a), {}),
+      waiting: open.filter(t => isWaiting(t)).length,
       closed_in_window: recent.length,
       closed_total: pool.filter(t => t.done).length,
     },
@@ -699,7 +743,7 @@ cmds.help = () => {
   process.stdout.write(`tk — file-based ticket manager (a ticket is just a ticket; everything else is a tag)
 
   tk list [--open|--done|--all] [--tag a,b] [--any-tag a,b] [--no-tag a]
-          [--priority P] [--status S] [--since YYYY-MM-DD] [--grep RE] [--json] [--body]
+          [--priority P] [--status S] [--waiting|--no-waiting] [--since YYYY-MM-DD] [--grep RE] [--json] [--body]
           [--overdue] [--due-in N] [--due-before YYYY-MM-DD] [--no-due] [--sort due]
   tk show <id>
   tk tags [--all] [--json]                 # tag census with counts
@@ -710,6 +754,7 @@ cmds.help = () => {
   tk tag <id> <tag>[,<tag>] [--remove]
   tk set <id> field=value ... [--rename]   # --rename syncs the filename to the title
   tk due <id> [YYYY-MM-DD|-]               # target resolution date; - clears it, no arg shows it
+  tk wait <id>... [--off]                  # pause (info missing) / resume; flag independent of status
   tk close <id>... [--date YYYY-MM-DD]     # stamps the date, moves to done/
   tk reopen <id>... [--status S]
   tk link <id-a> <id-b>                    # bidirectional
@@ -718,7 +763,7 @@ cmds.help = () => {
   tk report-data [--window N] [--tag a,b]  # JSON bundle for the HTML report
 
 Fields: id, title, tags, priority, requester, assignee, created, due, closed, status,
-related. "due" is optional — drop it from "fields" in _config.json to stop tracking it.
+related; optional flag: waiting (true = paused, any status). "due" is optional — drop it from "fields" in _config.json to stop tracking it.
 Config: <tickets>/_config.json — see references/config.example.json.
 Root auto-detected upward from --root or cwd.
 `);

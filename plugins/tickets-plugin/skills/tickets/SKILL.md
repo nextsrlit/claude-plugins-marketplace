@@ -60,6 +60,9 @@ English `title:` key is exactly right.
 - `tags` — lowercase, `-` for spaces. Anything: `mp`, `pf`, `bug`, `backend`, `quot`.
 - `priority` — from `priorities` in `_config.json`; **first entry is the most urgent**.
 - `status` — from `statuses`; **first is the open state, last is the closed one**.
+- `waiting` — optional flag, **not a status**: `waiting: true` = paused because information is missing,
+  valid at any stage. Absent = not paused; never `N/A`, never on a closed ticket. Set with `tk wait <id>`
+  (`--off` to resume) or `tk set <id> waiting=true|-`; `tk close` clears it.
 - `created` / `closed` — ISO dates, or `N/A`. Unset values are the literal `N/A`, never empty.
 - `due` — **target resolution date**, ISO or `N/A`. Optional: it is the one field a project
   may drop from `fields` in `_config.json`, and tickets written before it existed only
@@ -88,7 +91,8 @@ node $TK show 163
 node $TK tags                                  # tag census with counts
 
 node $TK new --title "..." --tags mp,post --requester "Ermes Iuliano" --priority high --due 2026-08-14
-node $TK set 163 priority=medium status=waiting
+node $TK set 163 priority=medium status=review
+node $TK wait 163                              # pause (info missing); --off resumes; list --waiting filters
 node $TK due 163 2026-08-14                    # target date; `-` clears it, no arg shows it
 node $TK tag 163 kanban                        # --remove to drop
 node $TK link 163 157                          # both directions
@@ -108,8 +112,8 @@ node $TK stats
 ### "quali sono i ticket aperti?"
 
 `node $TK list`. Present as a bullet list in the user's language, priority high → low,
-newest first within a priority. Flag any status that is neither open nor closed
-(`waiting`, `in-progress`) explicitly. Do **not** dump the raw table.
+newest first within a priority. Flag any status that is neither the first nor the last
+(e.g. `in-progress`, `review`) and any ticket with `waiting` explicitly. Do **not** dump the raw table.
 
 Mention `due` only where it exists: flag **overdue** tickets first (`tk list --overdue`),
 then anything due inside a week. Say nothing about tickets with `due: N/A` — no date is

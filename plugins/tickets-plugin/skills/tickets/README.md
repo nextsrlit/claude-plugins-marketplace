@@ -42,7 +42,8 @@ node $TK show 163
 node $TK tags                       # tag census with counts
 
 node $TK new --title "..." --tags mp,post --requester "Jane Doe" --priority high
-node $TK set 163 priority=medium status=waiting
+node $TK set 163 priority=medium status=review
+node $TK wait 163                   # pause (info missing); --off resumes; list --waiting filters
 node $TK due 163 2026-08-14         # target date; `-` clears it, no arg shows it
 node $TK tag 163 kanban             # --remove to drop
 node $TK link 163 157               # bidirectional
