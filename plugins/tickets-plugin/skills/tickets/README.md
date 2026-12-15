@@ -34,18 +34,18 @@ SK="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude}/skills/tickets"
 TK="$SK/scripts/tk.js"
 
 node $TK list                       # open, sorted priority → date desc
-node $TK list --tag mp,post --json
+node $TK list --tag backend,bug --json
 node $TK list --done --since 2026-07-17
 node $TK list --overdue                       # open, past due
 node $TK list --due-in 7 --sort due           # due within a week, nearest first
 node $TK show 163
 node $TK tags                       # tag census with counts
 
-node $TK new --title "..." --tags mp,post --requester "Jane Doe" --priority high
+node $TK new --title "..." --tags backend,bug --requester "Jane Doe" --priority high
 node $TK set 163 priority=medium status=review
 node $TK wait 163                   # pause (info missing); --off resumes; list --waiting filters
 node $TK due 163 2026-08-14         # target date; `-` clears it, no arg shows it
-node $TK tag 163 kanban             # --remove to drop
+node $TK tag 163 frontend            # --remove to drop
 node $TK link 163 157               # bidirectional
 node $TK close 163                  # stamps date, moves to done/
 node $TK reopen 163
@@ -53,34 +53,46 @@ node $TK reopen 163
 node $TK validate [--warn|--fix]
 node $TK stats
 node $TK report-data                # JSON input for the report
+node $TK report-prepare input.json  # fill related/dates/status/waiting into a report input
 ```
 
 `tk` finds `tickets/` by walking up from the cwd; `--root <dir>` overrides.
 
 ## Reports
 
-Two steps on purpose — the numbers are computed, the prose is written:
+The numbers are computed, the prose is written, the page is rendered:
 
-1. `node $TK report-data > data.json` — counts (`overdue`, `due_next_7d` included), sorted open
-   list, tickets closed in the window, plus each ticket's raw body, `due` and `overdue` flag.
+1. `node $TK report-data > data.json` — counts (`overdue`, `due_next_7d`, `by_status`), sorted open
+   list, tickets closed in the window, each ticket's raw body and flags.
 2. Build a render-input JSON (shape in `references/report-input.example.json`) with one
-   client-facing paragraph per ticket, then:
+   client-facing paragraph per ticket and an optional expandable `details` analysis, then let the
+   tickets fill in the rest: `node $TK report-prepare input.json > prepared.json`
+   (related tickets, dates, `status`, `waiting`).
+3. `node "$SK/scripts/render-report.js" prepared.json > report.html`
 
-```bash
-node "$SK/scripts/render-report.js" input.json > report.html
-```
+The output is a single HTML page (only external resource: the Inter font from Google Fonts, with a system-font fallback): status pipeline with clickable filters, an
+on-hold tile for the `waiting` flag, chip filters, text search, recent-activity slider and a
+`+ Details` panel per ticket. The UI is English by default; `lang`, `statusLabels`, `statusHints`
+and `reportStrings` in `_config.json` change language and labels (more languages: `scripts/report-i18n.js`).
 
-The output is a single self-contained HTML file. If `_config.json` sets `report.host`, the skill
-scp's it to the shared URL, always reusing the same filename.
+Publishing: by default the page is published as a standard artifact by the AI tool, or saved to a
+file when none is available. Setting `report.host` / `report.path` / `report.url` in `_config.json`
+opts in to scp publishing to your own host, always reusing the same filename.
 
 Client-facing prose strips server paths, DB identifiers and internal service names, keeps business
 identifiers (article codes, SSCC, delivery numbers), anonymizes internal requesters via
 `people.internal`, and states facts without speculating about causes.
 
+## Statuses
+
+Default workflow: `new` → `in-progress` → `review` → `to-install` → `feedback` → `closed`.
+`waiting` is **not** a status but a flag (`waiting: true`) valid at any stage: `tk wait <id>` pauses,
+`--off` resumes, `tk list --waiting` filters, `tk close` clears it. Projects written for the old
+`open / waiting` set: see "Migrating an existing project" in `SKILL.md`.
+
 ## Requirements
 
-`node` on PATH. Nothing else — no dependencies, no install step. `scp`/`ssh` only if you publish
-reports to a host.
+`node` on PATH. Nothing else — no dependencies, no install step. `scp`/`ssh` only if you opt in to publishing to your own host.
 
 ## Bootstrapping a project
 
@@ -91,5 +103,7 @@ $EDITOR tickets/_config.json
 ```
 
 ## License
+
+`scripts/lucide-icons.json` contains icon paths extracted from [Lucide](https://lucide.dev) (ISC License).
 
 MIT — see `LICENSE`.

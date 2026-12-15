@@ -22,9 +22,9 @@ always a phase or a category — migrate it to a tag and keep the number.
 ```
 <project>/tickets/
 ├── _config.json                 # per-project config (optional but recommended)
-├── 163-<slug>.md                # open / in-corso / in-attesa (id zero-padded to idPad)
+├── 163-<slug>.md                # open tickets (id zero-padded to idPad)
 └── done/
-    └── 162-<slug>.md            # chiusi
+    └── 162-<slug>.md            # closed
 ```
 
 ## Ticket file
@@ -32,19 +32,19 @@ always a phase or a category — migrate it to a tag and keep the number.
 ```markdown
 ---
 id: 163
-title: Inbound 0160238810 — colli confermati a SAP ma senza giacenza
-tags: [post, mp]
+title: Receipt 0160238810 — units confirmed but missing from stock
+tags: [backend, bug]
 priority: high
-requester: Ermes Iuliano
+requester: Jane Roe
 assignee: N/A
 created: 2026-07-30
 due: 2026-08-14
 closed: N/A
-status: open
+status: in-progress
 related: [152, 157]
 ---
 
-# 163 — Inbound 0160238810: colli confermati a SAP ma senza giacenza
+# 163 — Receipt 0160238810: units confirmed but missing from stock
 
 ## Description
 ...free markdown: analysis, SQL, tables, timelines, to-do checklists...
@@ -57,9 +57,12 @@ English `title:` key is exactly right.
 
 - `id` — a plain integer, unique across open and closed. `tk` allocates it as `max + 1`;
   never invent one. Filenames zero-pad it (`idPad`, default 3) so they sort numerically.
-- `tags` — lowercase, `-` for spaces. Anything: `mp`, `pf`, `bug`, `backend`, `quot`.
+- `tags` — lowercase, `-` for spaces. Anything: `bug`, `backend`, `frontend`, `quote`.
 - `priority` — from `priorities` in `_config.json`; **first entry is the most urgent**.
-- `status` — from `statuses`; **first is the open state, last is the closed one**.
+- `status` — from `statuses`; **first is the open state, last is the closed one**. Default workflow:
+  `new` → `in-progress` → `review` → `to-install` → `feedback` → `closed`
+  (new · being worked on · worked on, being reviewed · reviewed, ready to install · installed, awaiting
+  the requester's feedback · closed). A project can use a different list in `_config.json`.
 - `waiting` — optional flag, **not a status**: `waiting: true` = paused because information is missing,
   valid at any stage. Absent = not paused; never `N/A`, never on a closed ticket. Set with `tk wait <id>`
   (`--off` to resume) or `tk set <id> waiting=true|-`; `tk close` clears it.
@@ -81,7 +84,7 @@ SK="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude}/skills/tickets"   # plugin install, or 
 TK="$SK/scripts/tk.js"
 
 node $TK list                                  # open, sorted priority → date desc
-node $TK list --tag mp,post --json
+node $TK list --tag backend,bug --json
 node $TK list --done --since 2026-07-17
 node $TK list --grep 'inbound' --all
 node $TK list --overdue                        # open, past due
@@ -90,11 +93,11 @@ node $TK list --no-due                         # open with no target date
 node $TK show 163
 node $TK tags                                  # tag census with counts
 
-node $TK new --title "..." --tags mp,post --requester "Ermes Iuliano" --priority high --due 2026-08-14
+node $TK new --title "..." --tags backend,bug --requester "Jane Roe" --priority high --due 2026-08-14
 node $TK set 163 priority=medium status=review
 node $TK wait 163                              # pause (info missing); --off resumes; list --waiting filters
 node $TK due 163 2026-08-14                    # target date; `-` clears it, no arg shows it
-node $TK tag 163 kanban                        # --remove to drop
+node $TK tag 163 frontend                        # --remove to drop
 node $TK link 163 157                          # both directions
 node $TK close 163                             # stamps date, moves to done/
 node $TK reopen 163
@@ -126,8 +129,8 @@ tag, and repeating it in the identifier is exactly the coupling this schema remo
 ### New ticket
 
 Ask only for what is missing and cannot be inferred. Then `tk new`, then open the file
-and write a real body — the CLI only scaffolds the frontmatter and a `## Segnalazione`
-stub. Keep the analysis (queries run, findings, "Da fare" checklist) inside the file:
+and write a real body — the CLI only scaffolds the frontmatter and a stub section titled
+after `bodySection`. Keep the analysis (queries run, findings, a to-do checklist) inside the file:
 the ticket is the record, the conversation is not.
 
 ### Due dates
@@ -144,32 +147,120 @@ a closed ticket with no resolution note is worthless three months later.
 
 ### Report / client status page
 
-Two steps, on purpose: the numbers are computed, the prose is written.
+The numbers are computed, the prose is written, the page is rendered — three steps.
 
-1. `node $TK report-data > /tmp/.../data.json` — counts (including `overdue` and
-   `due_next_7d`), the open list already sorted, the tickets closed inside the window,
-   and each ticket's raw body with its `due` / `overdue` flag.
-2. Read it and build a **render input JSON** (shape in
-   `references/report-input.example.json`), writing one client-facing paragraph per
-   ticket from its body. Then:
+1. **Data.** `node $TK report-data > data.json` — counts (including `overdue`, `due_next_7d` and
+   `by_status`), the open list already sorted, the tickets closed inside the window, and each
+   ticket's raw body with its `due` / `overdue` / `waiting` flags.
+2. **Input.** Build a **render input JSON** (shape in `references/report-input.example.json`):
+   one client-facing paragraph (`desc`) per ticket, from its body, plus — for each **open** ticket
+   and the most recent closed ones — a `details` panel with the full analysis (trusted HTML:
+   `<span class="lbl">`, `<p>`, `<ul>`, `<code>`, `<div class="tblwrap"><table>`; `class="num"`
+   on numeric cells, `<span class="warn|good">`). **When a previous input exists, start from
+   it**: copy the latest one, then update `subtitle`, `cards`, `weekly.to`, the new/closed rows and
+   the counters in the pills — the prose already written is reused, not rewritten.
+   Then let the tickets fill in the rest:
    ```bash
-   node "$SK/scripts/render-report.js" input.json > report.html
+   node $TK report-prepare input.json > input.prepared.json
    ```
-3. Publish, if the project's `_config.json` has a `report.host`:
+   It writes `related`, `created`, `closedOn`, `updated` (file mtime — run it on the machine where
+   the tickets are edited, a fresh clone resets it), `requester` of closed rows, `status` and
+   `waiting` on every row, drops badges that merely restate a status and removes workflow
+   counters from `cards` (the pipeline panel shows them). Never write those by hand.
+3. **Render.**
    ```bash
-   scp report.html <host>:<path>/<file>
-   ssh <host> chmod 644 <path>/<file>
+   node "$SK/scripts/render-report.js" input.prepared.json > report.html
    ```
-   **Always reuse the same filename** — the URL has already been shared with the client.
+   One HTML page (the only external resource is the Inter font from Google Fonts, with a system-font
+   fallback): KPI strip, status pipeline whose tiles are filters, "on hold" tile for the
+   `waiting` flag, status/area/requester chips, text search (also inside details), "go to ticket n°",
+   recent-activity slider (`weekly` block), `+ Details` panel per row, deep links `#t<id>`.
+   `weekly.ignore` lists tickets touched only for maintenance; `weekly.notes` the one-line summary
+   per modified ticket (drop stale notes every report). `lang`, status labels and any UI string
+   come from `_config.json` (see *Customizing language and labels*).
+
+### Publishing the report
+
+Default — **standard artifact**, no host or deploy script assumed:
+
+- If the AI tool running the skill has an artifact/page publishing tool, publish `report.html`
+  with it (e.g. publish_version / publish_files in Claude), following that tool's own page rules.
+  **Re-publish to the same artifact** on every update so the shared link stays valid: after the
+  first publish, write the artifact link in `report.url` in `_config.json` and republish to that
+  artifact next time (nothing else remembers it between sessions).
+- If there is no such tool, save the HTML to a file (`report.file` from `_config.json`, else
+  `tickets/report/<name>.html`) and tell the user its absolute path. Do not invent a host.
+
+Opt-in custom publishing — only when `_config.json` has `report.host`:
+
+```bash
+scp report.html <report.host>:<report.path>/<report.file>
+ssh <report.host> chmod 644 <report.path>/<report.file>
+```
+**Always reuse the same filename** — the URL (`report.url`) was already shared. Preview first
+under a hidden name if the page is live, and keep a dated backup of the previous file. Anything
+beyond that (notification mail, commit routine, recipients) is the **project's own procedure**,
+documented in the project's `CLAUDE.md` or `tickets/report/README.md` — never in this skill.
 
 Client-facing rules for the prose:
 - strip server paths, DB table/column names, internal links, agent/service names
 - keep business identifiers: article codes, SSCC, delivery numbers, movement codes
 - tickets whose `requester` is in `people.internal` are shown as `people.internalLabel`
-  (`tk report-data` already does this substitution)
+  (`tk report-data` and `tk report-prepare` already do this substitution)
 - state facts, not blame; no speculation about causes unless it's been confirmed
-- show `due` as a date column only for tickets that have one; mark overdue ones with the
-  `alta` pill. Never present a missing date as a deadline of any kind.
+- the report has no due-date column: when a ticket has a `due`, say it in its `desc` ("target:
+  2026-08-14") and mark overdue ones with a badge (`{ "text": "Overdue", "style": "alta" }`).
+  Never present a missing date as a deadline of any kind.
+- closed tickets: keep `details` only on the latest ~10 closed (rewritten as an outcome: report,
+  findings, fix, what was not done); drop it from older ones to keep the file light
+
+### Customizing language and labels
+
+The report UI is **English by default**; `lang` in `_config.json` (or `--lang`) picks another
+dictionary. Precedence: `--lang` > `_config.json` `lang` > input `lang` > `en`. Bundled: `en`, `it`.
+
+When the user wants another language or different wording, do it in the project, not in the code:
+
+- **Rename a status / change its hint:** `"statusLabels": { "feedback": "Installed" }`,
+  `"statusHints": { "feedback": "waiting for the client" }`. Keys are the status names; `waiting`
+  is the on-hold flag.
+- **Change any other UI string:** `"reportStrings": { "col": { "requester": "Client" }, "details": "More" }`
+  (same keys as `scripts/report-i18n.js`; objects merge, arrays and strings replace). Keys that are
+  functions in the dictionary (`pauseNote`, `pipelineMeta`, `barAria`) take a string with a
+  placeholder: `"pipelineMeta": "{n} tickets this period"`, `"pauseNote": "{label} is a flag"`.
+- **A whole new language:** add a block to `DICTS` in `scripts/report-i18n.js` (copy `en`, translate,
+  set `locale` and `dateFmt`), then set `lang` to its code. Unknown `lang` falls back to `en` with a warning.
+- Column headers and card labels in an input JSON are recognised in any bundled language, so an
+  input written for one language still renders in another.
+
+### Migrating an existing project
+
+The default workflow changed: `new → in-progress → review → to-install → feedback → closed`,
+with **`waiting` as a flag** (`waiting: true`), not a status. There are no automatic aliases —
+`tk validate` reports every old value as an error with the fix. To migrate:
+
+1. Decide the mapping for each old status and note it down. Typical:
+
+   | old | new |
+   | --- | --- |
+   | `open` | `new` |
+   | `in-progress` | `in-progress` |
+   | `waiting` | the real stage (usually `in-progress`, or `new`) **plus** `waiting: true` |
+   | `closed` | `closed` |
+
+   A project that keeps its own `statuses` list in `_config.json` keeps working with `tk`, **but the
+   report pipeline only knows the default stages** (`new … feedback`, plus `closed`): any other open
+   status is drawn as `new`, and `tk report-prepare` warns about each such ticket. Either adopt the
+   default workflow or accept that the pipeline does not reflect the custom stages.
+2. Back up / commit first, then rewrite the tickets. For each open ticket:
+   `node $TK set <id> status=<new status>`, and for formerly-waiting ones `node $TK wait <id>`.
+   Bulk: `node $TK list --status open --json` to get the ids, then loop `tk set`.
+   Closed tickets already have `status: closed` — leave them.
+3. `node $TK validate` until it reports 0 errors (`--fix` repairs aliases, tags, filenames and
+   reciprocal links, **not** statuses).
+4. Reports: keep the old input JSONs; `tk report-prepare` rewrites `status`/`waiting`. If the old
+   report had cards or badges for the old statuses, `report-prepare` drops them. Set `lang` in
+   `_config.json` if the report must stay in a language other than English.
 
 ## Config
 
@@ -178,17 +269,22 @@ field is optional. What it controls:
 
 | key | effect |
 | --- | --- |
-| `name`, `title`, `lang` | report headings |
+| `name`, `title` | report headings |
+| `lang` | report UI language (`en` default, `it` bundled; see *Customizing language and labels*) |
+| `statusLabels`, `statusHints` | rename a status / change its hint in the report (`waiting` = on-hold flag) |
+| `reportStrings` | override any other report UI string (same keys as `scripts/report-i18n.js`) |
 | `idPad` | zero-padding width for filenames (default 3) |
 | `priorities` | vocabulary **and sort order** (first = most urgent) |
-| `statuses` | allowed `status` values (first = open, last = closed) |
+| `statuses` | allowed `status` values (first = open, last = closed); default `new, in-progress, review, to-install, feedback, closed` |
 | `fields` | frontmatter schema; drop `due` from it to stop tracking due dates |
 | `bodySection` | heading of the stub section in a new ticket body |
 | `knownTags` | typo guard; empty = anything allowed |
 | `tagLabels` | display names for tags in the report |
 | `people.internal` / `internalLabel` | who gets anonymized in client reports |
-| `people.aliases` | `"Ermes" → "Ermes Iuliano"`, applied by `new`/`set`/`validate --fix` |
-| `report.*` | output filename, scp host/path, public URL, window in days |
+| `people.aliases` | `"Jane" → "Jane Roe"`, applied by `new`/`set`/`validate --fix` |
+| `report.file`, `report.windowDays` | output filename, recent-closed window in days |
+| `report.host`, `report.path`, `report.url` | **opt-in** custom publishing by scp; absent = standard artifact / file |
+| `report.legacyBadges` | extra badge texts `report-prepare` drops because they only restate a status |
 
 ## Bootstrapping a new project
 

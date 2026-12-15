@@ -6,7 +6,7 @@
  * subsystem, ...) lives in `tags`, which this tool treats as opaque strings.
  *
  * Layout:
- *   tickets/            open / in-progress / waiting
+ *   tickets/            open tickets (any status but the closed one)
  *   tickets/done/       closed
  *   tickets/_config.json
  *
@@ -40,6 +40,14 @@ const OPTIONAL_FIELDS = new Set(['due']);
  */
 const WAITING = 'waiting';
 
+/** Actionable text for a status outside the project's vocabulary (see SKILL.md, "Migrating an existing project"). */
+function statusProblem(cfg, bad) {
+  let hint = '';
+  if (bad === WAITING) hint = ' — "waiting" is a flag, not a status: keep the real stage in status and add the flag (tk set <id> status=<stage>; tk wait <id>)';
+  else if (bad === 'open' && cfg.statuses.includes('new')) hint = ' — "open" is now "new"';
+  return `unknown status "${bad}" — known: ${cfg.statuses.join(', ')}${hint}. Migrating an old project: see SKILL.md`;
+}
+
 /** Frontmatter keys holding an ISO date or N/A. */
 const DATE_FIELDS = new Set(['created', 'due', 'closed']);
 
@@ -49,7 +57,8 @@ const DEFAULT_CONFIG = {
   lang: 'en',
   idPad: 3,
   priorities: ['high', 'medium', 'low'],
-  statuses: ['open', 'in-progress', 'waiting', 'closed'],
+  // first = open state, last = closed state. `waiting` is NOT a status: it is the flag below.
+  statuses: ['new', 'in-progress', 'review', 'to-install', 'feedback', 'closed'],
   fields: [
     'id', 'title', 'tags', 'priority', 'requester', 'assignee',
     'created', 'due', 'closed', 'status', 'related',
@@ -430,7 +439,7 @@ cmds.new = (cfg, all, { pos, flags }) => {
   if (isDate(fm.due) && isDate(fm.created) && fm.due < fm.created)
     die(`due ${fm.due} is before created ${fm.created}`);
   if (!cfg.priorities.includes(fm.priority)) die(`unknown priority "${fm.priority}" — known: ${cfg.priorities.join(', ')}`);
-  if (!cfg.statuses.includes(fm.status)) die(`unknown status "${fm.status}" — known: ${cfg.statuses.join(', ')}`);
+  if (!cfg.statuses.includes(fm.status)) die(statusProblem(cfg, fm.status));
 
   const file = path.join(cfg.root, `${pad(cfg, id)}-${slugify(title)}.md`);
   if (fs.existsSync(file)) die('file already exists: ' + file);
@@ -556,6 +565,10 @@ cmds.set = (cfg, all, { pos, flags }) => {
       if (on && t.done) die(`ticket ${t.id} is closed, cannot be waiting`);
       if (on) t.fm[WAITING] = 'true'; else delete t.fm[WAITING];
     }
+    else if (k === 'status') {
+      if (!cfg.statuses.includes(v)) die(statusProblem(cfg, v));
+      t.fm[k] = v;
+    }
     else if (k === 'requester' || k === 'assignee') t.fm[k] = canonPerson(cfg, v);
     else if (DATE_FIELDS.has(k)) {
       const d = v === '' || v === '-' ? NA : v;
@@ -621,7 +634,7 @@ cmds.validate = (cfg, all, { flags }) => {
     }
 
     if (!cfg.priorities.includes(t.fm.priority)) err(`unknown priority: ${t.fm.priority}`);
-    if (!cfg.statuses.includes(t.fm.status)) err(`unknown status: ${t.fm.status}`);
+    if (!cfg.statuses.includes(t.fm.status)) err(statusProblem(cfg, t.fm.status));
 
     if (t.done !== (t.fm.status === cfg.CLOSED))
       err(`status "${t.fm.status}" inconsistent with ${t.done ? 'done/' : 'open'} directory`);
@@ -739,6 +752,65 @@ cmds['report-data'] = (cfg, all, { flags }) => {
   }, null, 2));
 };
 
+/**
+ * Enrich a report input JSON with everything that comes from the tickets, so the renderer
+ * and the prose stay separate: `related`, `created`, `closedOn`, `updated`, `requester`
+ * (internal staff shown as people.internalLabel), `status` and `waiting` on every row, and the
+ * cards reduced to the general counters (the workflow counters live in the pipeline panel).
+ * `updated` is the file's mtime: run it on the machine where the tickets are edited, a fresh
+ * clone/pull resets it. Badges that only restate a status are dropped, custom ones are kept.
+ */
+cmds['report-prepare'] = (cfg, all, { pos, flags }) => {
+  if (!pos[0]) die('usage: tk report-prepare <report-input.json> > out.json');
+  let data;
+  try { data = JSON.parse(fs.readFileSync(pos[0], 'utf8')); }
+  catch (e) { die('cannot read ' + pos[0] + ': ' + e.message); }
+  const i18n = require('./report-i18n');
+  const dict = i18n.dictFor(flags.lang || cfg.lang || data.lang || 'en', cfg);
+
+  const restate = new Set(cfg.report.legacyBadges || []);
+  const cardsDrop = new Set();
+  const addLabels = d => {
+    for (const m of [...Object.values(d.status), d.pause]) { restate.add(m.label); cardsDrop.add(m.label); }
+    for (const b of d.statusBadges || []) restate.add(b);
+  };
+  Object.values(i18n.DICTS).forEach(addLabels);
+  addLabels(dict);
+
+  const localDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const tickets = new Map(all.filter(t => t.fm).map(t => [String(t.id), t]));
+  const seen = new Set();
+  const FLOW_STATUSES = ['new', 'in-progress', 'review', 'to-install', 'feedback'];
+  const unknown = [];
+  for (const s of data.sections || []) for (const r of s.rows || []) {
+    const t = tickets.get(String(r.id));
+    r.related = t ? t.fm.related.map(String) : [];
+    if (!t) continue;
+    let requester = t.fm.requester;
+    if (isInternal(cfg, requester)) requester = cfg.people.internalLabel;
+    if (requester === NA) requester = '';
+    Object.assign(r, {
+      created: isDate(t.fm.created) ? t.fm.created : '',
+      closedOn: isDate(t.fm.closed) ? t.fm.closed : '',
+      requester,
+      updated: localDate(fs.statSync(t.file).mtime),
+    });
+    if (!t.done) {
+      seen.add(String(t.id));
+      r.status = t.fm.status;
+      if (!FLOW_STATUSES.includes(t.fm.status)) unknown.push(`${t.id} (${t.fm.status})`);
+      r.waiting = isWaiting(t);
+      r.badges = (r.badges || []).filter(b => !restate.has(b.text));
+      if (!r.badges.length) delete r.badges;
+    }
+  }
+  const missing = all.filter(t => t.fm && !t.done && !seen.has(String(t.id))).map(t => t.id);
+  if (missing.length) process.stderr.write(`warn: open tickets missing from the report input: ${missing.join(', ')}\n`);
+  if (unknown.length) process.stderr.write(`warn: the report pipeline only knows ${FLOW_STATUSES.join(', ')}; these tickets will be drawn as "new": ${unknown.join(', ')}. Use the default workflow (see SKILL.md, "Migrating an existing project")\n`);
+  if (data.cards) data.cards = data.cards.filter(c => !cardsDrop.has(c.l));
+  process.stdout.write(JSON.stringify(data, null, 1));
+};
+
 cmds.help = () => {
   process.stdout.write(`tk — file-based ticket manager (a ticket is just a ticket; everything else is a tag)
 
@@ -761,6 +833,7 @@ cmds.help = () => {
   tk validate [--warn] [--fix]             # schema, filenames, dates, aliases, tags, relations
   tk stats [--window N]
   tk report-data [--window N] [--tag a,b]  # JSON bundle for the HTML report
+  tk report-prepare <input.json> [--lang L]  # fill related/dates/status/waiting from the tickets into a report input
 
 Fields: id, title, tags, priority, requester, assignee, created, due, closed, status,
 related; optional flag: waiting (true = paused, any status). "due" is optional — drop it from "fields" in _config.json to stop tracking it.

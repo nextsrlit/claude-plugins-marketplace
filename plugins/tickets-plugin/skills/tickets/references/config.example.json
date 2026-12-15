@@ -8,14 +8,15 @@
   "idPad": 3,
   "bodySection": "Description",
 
-  "_fields_comment": "Frontmatter schema and its order. Only listed fields are allowed. \"due\" (target resolution date) is optional — remove it to stop tracking due dates.",
+  "_fields_comment": "Frontmatter schema and its order. Only listed fields are allowed. \"due\" (target resolution date) is optional — remove it to stop tracking due dates. `waiting` is a flag, not a field to list.",
   "fields": [
     "id", "title", "tags", "priority", "requester", "assignee",
     "created", "due", "closed", "status", "related"
   ],
 
   "priorities": ["high", "medium", "low"],
-  "statuses": ["open", "in-progress", "waiting", "closed"],
+  "_statuses_comment": "First = open state, last = closed state. These are the defaults; `waiting` is NOT a status (it is the `waiting: true` flag, valid at any stage).",
+  "statuses": ["new", "in-progress", "review", "to-install", "feedback", "closed"],
 
   "knownTags": ["bug", "feature", "backend", "frontend"],
   "tagLabels": {
@@ -31,11 +32,18 @@
     "aliases": { "Jane": "Jane Doe" }
   },
 
+  "_report_comment": "UI language of the report: \"en\" (default) or \"it\"; add more in scripts/report-i18n.js. Rename a status or change its hint with statusLabels/statusHints (key \"waiting\" = the pause flag); override any other UI string with reportStrings (same keys as report-i18n.js).",
+  "statusLabels": { "feedback": "Awaiting client feedback" },
+  "statusHints": { "feedback": "installed, waiting for the client" },
+  "reportStrings": { "col": { "requester": "Client contact" } },
+
+  "_publish_comment": "OPT-IN custom publishing. Without report.host the report is published as a standard artifact (or saved to a file) — see SKILL.md. With it, the skill copies the HTML with scp to host:path/file and reports `url`. Always reuse the same file name when the URL was shared.",
   "report": {
     "file": "acme-tickets.html",
-    "host": "next-main-server",
-    "path": "/var/www/html/artifacts",
-    "url": "https://office.mynext.it/artifacts/acme-tickets.html",
-    "windowDays": 14
+    "host": "reports-server",
+    "path": "/var/www/reports",
+    "url": "https://reports.example.com/acme-tickets.html",
+    "windowDays": 14,
+    "legacyBadges": []
   }
 }
