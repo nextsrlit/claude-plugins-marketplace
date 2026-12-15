@@ -270,6 +270,7 @@ details.more[open]>summary{margin-bottom:10px}
 .week h2{margin:0;font-size:1.05rem}
 .wk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}
 .wk-col h3{margin:0 0 8px;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);display:flex;gap:8px;align-items:center}
+.wk-col h3 .wk-sub{font-weight:500;letter-spacing:0;text-transform:none;font-size:.8rem}
 .wk-col h3 b{font-size:1.1rem;color:var(--ink);letter-spacing:0}
 .wk-col ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
 .wk-col li{font-size:.86rem;line-height:1.4}
@@ -579,10 +580,12 @@ const makeJS = () => `
         g={new:[],mod:[],closed:[]};
     rows.forEach(function(tr){acts(tr).forEach(function(a){g[a].push(tr)})});
     document.getElementById('wkh').textContent=${jsq(T.rangeFrom)}+fmt(from)+${jsq(T.rangeTo)}+fmt(to)+' ('+days+(days===1?${jsq(T.day)}:${jsq(T.days)})+')';
+    // a ticket opened and closed inside the window counts as new but is listed only under closed
     function col(l,k){
-      var h='<div class="wk-col"><h3><b>'+g[k].length+'</b> '+l+'</h3>';
-      if(!g[k].length) return h+'<p class="wk-empty">${jsq(T.wkNone).slice(1, -1)}</p></div>';
-      return h+'<ul>'+g[k].map(function(tr){var id=tr.id.slice(1),a=tr.querySelector('.area');
+      var all=g[k].length,list=k==='new'?g[k].filter(function(tr){return acts(tr).indexOf('closed')<0}):g[k],
+          h='<div class="wk-col"><h3><b>'+all+'</b> '+l+(list.length<all?'<span class="wk-sub">'+${jsq(T.wkOfWhichClosed[0])}+(all-list.length)+${jsq(T.wkOfWhichClosed[1])}+'</span>':'')+'</h3>';
+      if(!list.length) return h+(all?'</div>':'<p class="wk-empty">${jsq(T.wkNone).slice(1, -1)}</p></div>');
+      return h+'<ul>'+list.map(function(tr){var id=tr.id.slice(1),a=tr.querySelector('.area');
         return '<li><a href="#t'+id+'">#'+id+'</a> '+esc(tr.getAttribute('data-wt'))+(a&&!a.classList.contains('none')?'<span class="area">'+esc(a.textContent)+'</span>':'')+'<span class="wn">'+esc(tr.getAttribute('data-wn'))+'</span></li>'}).join('')+'</ul></div>';
     }
     document.getElementById('wkc').innerHTML=col(${jsq(T.wkNew)},'new')+col(${jsq(T.wkMod)},'mod')+col(${jsq(T.wkClosed)},'closed');

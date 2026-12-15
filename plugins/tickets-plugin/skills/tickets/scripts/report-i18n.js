@@ -64,6 +64,7 @@ const en = {
   wkNew: 'New',
   wkMod: 'Updated',
   wkClosed: 'Closed',
+  wkOfWhichClosed: [' (of which ', ' already closed)'],
   wkNone: 'None.',
   // badges that only restate a status; `report-prepare` drops them from the rows
   statusBadges: [],
@@ -120,6 +121,7 @@ const it = {
   wkNew: 'Nuovi',
   wkMod: 'Modificati',
   wkClosed: 'Chiusi',
+  wkOfWhichClosed: [' (di cui ', ' già chiusi)'],
   wkNone: 'Nessuno.',
   statusBadges: [
     'Aperto', 'In corso', 'In attesa', 'Sviluppato · da testare', 'Sviluppato · da installare',
