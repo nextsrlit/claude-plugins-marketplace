@@ -583,7 +583,7 @@ const makeJS = () => `
     // a ticket opened and closed inside the window counts as new but is listed only under closed
     function col(l,k){
       var all=g[k].length,list=k==='new'?g[k].filter(function(tr){return acts(tr).indexOf('closed')<0}):g[k],
-          h='<div class="wk-col"><h3><b>'+all+'</b> '+l+(list.length<all?'<span class="wk-sub">'+${jsq(T.wkOfWhichClosed[0])}+(all-list.length)+${jsq(T.wkOfWhichClosed[1])}+'</span>':'')+'</h3>';
+          h='<div class="wk-col"><h3><b>'+all+'</b> '+l+(list.length<all?'<span class="wk-sub">'+(list.length===0?${jsq(T.wkAllClosed)}:all-list.length===1?${jsq(T.wkOfWhichClosedOne)}:${jsq(T.wkOfWhichClosed[0])}+(all-list.length)+${jsq(T.wkOfWhichClosed[1])})+'</span>':'')+'</h3>';
       if(!list.length) return h+(all?'</div>':'<p class="wk-empty">${jsq(T.wkNone).slice(1, -1)}</p></div>');
       return h+'<ul>'+list.map(function(tr){var id=tr.id.slice(1),a=tr.querySelector('.area');
         return '<li><a href="#t'+id+'">#'+id+'</a> '+esc(tr.getAttribute('data-wt'))+(a&&!a.classList.contains('none')?'<span class="area">'+esc(a.textContent)+'</span>':'')+'<span class="wn">'+esc(tr.getAttribute('data-wn'))+'</span></li>'}).join('')+'</ul></div>';
