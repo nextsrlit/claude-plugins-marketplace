@@ -1,0 +1,8 @@
+{
+  "name": "session-info-plugin",
+  "description": "Shows the current Claude Code session details (ID, model, cwd, transcript, usage) and ready-to-copy resume/fork/background commands",
+  "author": {
+    "name": "Francesco Strappini",
+    "email": "f.strappini@mynext.it"
+  }
+}

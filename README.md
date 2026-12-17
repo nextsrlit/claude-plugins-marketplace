@@ -24,6 +24,10 @@ Then install only the plugin(s) you need — each is independent:
 /plugin install tickets@next-plugins
 ```
 
+```
+/plugin install session-info@next-plugins
+```
+
 Restart the Claude Code session after installing for the new commands to load.
 
 Same thing from a shell (non-interactive):
@@ -68,6 +72,12 @@ renderer that turns ticket data into a self-contained client-facing HTML status 
 
 Typical use: "which tickets are open?", "open a ticket for this", "close 163", "ticket report for
 the client".
+
+### `session-info`
+
+Type `/info` to print details of the current session (ID, title, model, directory, git branch, transcript path, token usage) plus ready-to-copy commands with the real session ID filled in: `claude --resume <id>`, `--resume <id> --fork-session`, `--continue`, `--bg`, `--from-pr`, worktree, and a cheat sheet of in-session slash commands.
+
+Typical use: "/info", "how do I fork this session?", "what's the session ID?".
 
 ## Development
 

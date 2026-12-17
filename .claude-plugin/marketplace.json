@@ -1,6 +1,6 @@
 {
   "name": "next-plugins",
-  "description": "Next internal Claude Code plugins: call diarization, git commit reporting and file-based ticket tracking",
+  "description": "Next internal Claude Code plugins: call diarization, git commit reporting, file-based ticket tracking and session info",
   "owner": {
     "name": "Francesco Strappini",
     "email": "f.strappini@mynext.it"
@@ -20,6 +20,11 @@
       "name": "tickets",
       "source": "./plugins/tickets-plugin",
       "description": "File-based ticket tracker: markdown tickets with YAML frontmatter, tk CLI, validation and client-facing HTML status reports"
+    },
+    {
+      "name": "session-info",
+      "source": "./plugins/session-info-plugin",
+      "description": "/info: shows current session details and ready-to-copy resume, fork and background commands"
     }
   ]
 }
