@@ -11,9 +11,10 @@ const cwd = process.cwd();
 const home = os.homedir();
 const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
 
-function sh(cmd, args) {
+function sh(cmd, args, trim = true) {
   try {
-    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const o = execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return trim ? o.trim() : o;
   } catch { return ''; }
 }
 const fmt = (n) => n.toLocaleString('en-US');
@@ -97,7 +98,7 @@ if (gitRoot) {
   const ins = (stat.match(/(\d+) insertion/) || [])[1] || '0';
   const del = (stat.match(/(\d+) deletion/) || [])[1] || '0';
   let staged = 0, unstaged = 0, untracked = 0;
-  for (const l of sh('git', ['status', '--porcelain']).split('\n')) {
+  for (const l of sh('git', ['status', '--porcelain'], false).split('\n')) {
     if (!l) continue;
     if (l.startsWith('??')) { untracked++; continue; }
     if (l[0] !== ' ') staged++;
@@ -144,25 +145,19 @@ out.push('```', ...[line1, line2].filter(Boolean), '```', '');
 
 out.push('## ℹ️ Session', '', '| | |', '|---|---|');
 row('ID', `\`${sessionId}\``);
-row('Title', t.name || t.title);
-row('Model', t.model && `\`${t.model}\``);
-row('Effort', effort);
-row('Permission mode', t.permissionMode);
-row('Claude Code', version);
+row('Claude Code', [version, t.permissionMode].filter(Boolean).join(' · '));
 row('Directory', `\`${tilde(t.cwdInFile || cwd)}\``);
-row('Git', gitRoot && `\`${branch}\`${isWorktree ? ' (worktree)' : ''}`);
 row('Transcript', transcript && `\`${tilde(transcript)}\` (${(size / 1024).toFixed(0)} KB)`);
 row('Forked from', t.forkedFrom && `\`${t.forkedFrom}\``);
 row('Web session', bridge && `https://claude.ai/code/${bridge.replace(/^cse_/, 'session_')}`);
 if (t.started) {
   const mins = Math.round(((t.last ?? t.started) - t.started) / 60000);
-  row('Started', new Date(t.started).toLocaleString('it-IT'));
-  row('Duration', mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`);
+  const dur = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+  row('Started', `${new Date(t.started).toLocaleString('it-IT')} (${dur})`);
 }
 row('Messages', transcript && `${t.userMsgs} user / ${t.assistantMsgs} assistant`);
 if (t.input + t.output + t.cacheRead + t.cacheWrite > 0) {
-  row('Context (last request)', `~${fmt(t.ctx)} tokens`);
-  row('Tokens total', `in ${fmt(t.input)} · out ${fmt(t.output)} · cache read ${fmt(t.cacheRead)} · cache write ${fmt(t.cacheWrite)}`);
+  row('Tokens', `in ${fmt(t.input)} · out ${fmt(t.output)} · cache read ${fmt(t.cacheRead)} · cache write ${fmt(t.cacheWrite)}`);
 }
 for (const w of warnings) out.push('', `⚠️ ${w}`);
 
