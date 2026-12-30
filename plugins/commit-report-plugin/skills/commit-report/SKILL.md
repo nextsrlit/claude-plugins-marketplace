@@ -189,6 +189,20 @@ For each commit in the repo:
 git -C <path> show <hash> --stat --patch
 ```
 
+### A `+` line is not necessarily new debt
+
+A rewritten line shows up as `+` even when the flagged construct was already there (migrations,
+renames, reformatting). Before writing that a commit *adds* casts, `any`, `eslint-disable` or a
+banned call, count it in the touched files before and after:
+
+```bash
+for r in <hash>^ <hash>; do git -C <path> grep -ohE '<pattern>' $r -- <touched files> | wc -l; done
+```
+
+- Count did not grow → the commit did not introduce it. Never say "added"; grade the commit on what
+  it changed, and by itself the carried-over debt does not make it `impr` or `bad`.
+- Count grew → say by how much (`+12, from 40 to 52`), not the total.
+
 ### Review mode in the data
 
 Every repo states which mode it used, so readers know the basis of the grades. The template
